@@ -200,6 +200,15 @@ header h1 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; overflow: hid
 .bubble code { font-family: Consolas, "Cascadia Code", monospace; font-size: 13.5px; }
 .typing::after { content: "▍"; animation: blink 1s steps(1) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
+/* Pulsante "Fai nel mio Studio" sotto una risposta */
+.studio-row { max-width: 780px; margin: -8px auto 18px; padding: 0 20px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.studio-btn {
+  padding: 7px 14px; border-radius: 10px;
+  background: var(--accent); color: #fff; font-weight: 600; font-size: 13.5px;
+}
+.studio-btn:hover { filter: brightness(1.1); }
+.studio-note { color: var(--muted); font-size: 13px; }
+
 .welcome { text-align: center; color: var(--muted); margin-top: 18vh; padding: 0 20px; }
 .welcome h2 { color: var(--text); font-size: 28px; margin-bottom: 6px; }
 

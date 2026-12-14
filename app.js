@@ -19,6 +19,7 @@ let currentMode = localStorage.getItem("qwen-mode") || "normale";
 
 let state = load();
 let controller = null; // per fermare la risposta
+let stick = true;      // true = segui il fondo; diventa false appena l'utente scorre su
 
 function load() {
   try {
@@ -230,6 +231,7 @@ async function send(text) {
   const bubble = addBubble("assistant", "");
   bubble.classList.add("typing");
   const box = $("messages");
+  stick = true;
   box.scrollTop = box.scrollHeight; // parte dal fondo
   let answer = "";
   setBusy(true);
@@ -257,11 +259,10 @@ async function send(text) {
         if (data.error) throw new Error(data.error);
         answer += data.message?.content || "";
       }
-      // Scorri in basso solo se l'utente è già vicino al fondo:
-      // così può salire a leggere uno script senza essere riportato giù.
-      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      // Segue il fondo solo finché "stick" è vero. Appena scorri su, stick
+      // diventa falso (vedi il listener sotto) e resti dove sei.
       bubble.innerHTML = format(answer);
-      if (nearBottom) box.scrollTop = box.scrollHeight;
+      if (stick) box.scrollTop = box.scrollHeight;
     }
   } catch (err) {
     if (err.name !== "AbortError") {
@@ -274,6 +275,7 @@ async function send(text) {
       chat.messages.push({ role: "assistant", content: answer });
       chat.updated = Date.now();
       save();
+      addStudioAction(bubble, extractLua(answer), text); // pulsante "Fai nel mio Studio"
     }
     controller = null;
     setBusy(false);
@@ -306,6 +308,11 @@ $("input").addEventListener("keydown", (e) => {
 });
 const autosize = () => { const t = $("input"); t.style.height = "auto"; t.style.height = t.scrollHeight + 2 + "px"; t.style.overflowY = t.scrollHeight > 200 ? "auto" : "hidden"; };
 $("input").addEventListener("input", autosize);
+// Mentre Qwen scrive: se scorri su, smetto di seguirti il fondo; se torni giù, riprendo.
+$("messages").addEventListener("scroll", () => {
+  const box = $("messages");
+  stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+});
 $("newChat").onclick = () => { if (!controller) { newChat(); document.body.classList.remove("side-open"); } };
 $("menuBtn").onclick = () => document.body.classList.toggle("side-open");
 $("toggleArchive").onclick = () => {
@@ -358,6 +365,52 @@ document.addEventListener("click", (e) => {
   if (!$("modeMenu").contains(e.target) && e.target !== $("modeBtn")) closeModeMenu();
 });
 refreshModeBtn();
+
+// ---------- Roblox Studio: esegui lo script nel gioco aperto ----------
+function extractLua(text) {
+  // primo blocco ```lua / ```luau, altrimenti il primo blocco di codice qualsiasi
+  let m = text.match(/```(?:lua|luau)\s*\n([\s\S]*?)```/i);
+  if (!m) m = text.match(/```[a-z]*\s*\n([\s\S]*?)```/i);
+  return m ? m[1].trim() : "";
+}
+
+async function sendToStudio(code, note) {
+  if (!code) { note.textContent = "⚠️ Nessuno script da eseguire."; return; }
+  note.textContent = "⏳ Invio a Roblox Studio…";
+  let id;
+  try {
+    const r = await (await fetch("/api/studio/push", { method: "POST", headers: HEADERS, body: JSON.stringify({ code }) })).json();
+    if (r.error) throw new Error(r.error);
+    id = r.id;
+    if (!r.connected) { note.textContent = "⚠️ Studio non collegato: apri Roblox Studio e premi il pulsante Qwen."; return; }
+  } catch (e) { note.textContent = "⚠️ " + e.message; return; }
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 600));
+    try {
+      const res = await (await fetch("/api/studio/result?id=" + id)).json();
+      if (!res.pending) {
+        note.textContent = res.ok ? "✅ Fatto nel tuo Studio!" : "⚠️ " + (res.output || "Errore in Studio");
+        return;
+      }
+    } catch {}
+  }
+  note.textContent = "⌛ Nessuna risposta da Studio.";
+}
+
+function addStudioAction(bubble, code, text) {
+  if (!code || (currentMode !== "giochi" && currentMode !== "programmatore")) return;
+  const row = document.createElement("div");
+  row.className = "studio-row";
+  const btn = document.createElement("button");
+  btn.className = "studio-btn";
+  btn.textContent = "▶ Fai nel mio Studio";
+  const note = document.createElement("span");
+  note.className = "studio-note";
+  btn.onclick = () => sendToStudio(code, note);
+  row.append(btn, note);
+  (bubble.closest(".msg") || bubble).after(row); // riga a tutta larghezza SOTTO la risposta
+  if (/\bfallo\s+(te|tu|tutto)\b/i.test(text)) sendToStudio(code, note); // "fallo te" = eseguilo subito
+}
 
 // ---------- Microfono: parlare a voce invece di scrivere ----------
 (function setupMic() {
@@ -465,6 +518,11 @@ async function tick() {
   $("netDot").classList.toggle("on", online);
   $("netDot").classList.toggle("off", !online);
   $("netTxt").textContent = online ? "Online" : "Offline";
+  // Roblox Studio collegato?
+  try {
+    const c = (await (await fetch("/api/studio/status")).json()).connected;
+    $("statStudio").classList.toggle("hidden", !c);
+  } catch {}
   // Manda lo stato al server: la finestra PowerShell lo usa per l'intestazione e le chat
   const chats = state.chats.filter((c) => !c.archived && c.num).map((c) => ({ num: c.num, title: c.title }));
   const activeNum = current() && !current().archived ? current().num : null;
