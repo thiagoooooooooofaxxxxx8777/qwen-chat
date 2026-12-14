@@ -2,6 +2,12 @@
 const KEY = "qwen-chat-v1";
 const $ = (id) => document.getElementById(id);
 
+// Codice di questo browser: il server apre una finestra PowerShell per ognuno
+const CLIENT_ID = localStorage.getItem("qwen-client-id") ||
+  (localStorage.setItem("qwen-client-id", (Date.now().toString(36) + Math.random().toString(36).slice(2, 12))),
+   localStorage.getItem("qwen-client-id"));
+const HEADERS = { "Content-Type": "application/json", "X-Client-Id": CLIENT_ID };
+
 let state = load();
 let controller = null; // per fermare la risposta
 
@@ -193,8 +199,8 @@ async function send(text) {
   try {
     const res = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: chat.messages }),
+      headers: HEADERS,
+      body: JSON.stringify({ messages: chat.messages, title: chat.title }),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Errore " + res.status);
@@ -267,5 +273,6 @@ $("toggleArchive").onclick = () => {
   $("toggleArchive").firstChild.textContent = list.classList.contains("hidden") ? "▸ Archiviate " : "▾ Archiviate ";
 };
 
+fetch("/api/hello", { method: "POST", headers: HEADERS }).catch(() => {});
 fetch("/api/info").then((r) => r.json()).then((i) => ($("modelTag").textContent = i.model)).catch(() => {});
 render();
