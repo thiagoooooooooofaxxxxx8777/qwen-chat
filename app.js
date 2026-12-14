@@ -112,7 +112,7 @@ function renderMessages() {
   const chat = current();
   const box = $("messages");
   box.innerHTML = "";
-  $("chatTitle").textContent = chat ? chat.title : "Qwen Chat";
+  $("chatTitle").textContent = chat ? chat.title : "Thiago AI";
   if (!chat || !chat.messages.length) {
     box.innerHTML = `<div class="welcome"><h2>Ciao! 👋</h2><p>Scrivi qualcosa a Qwen qui sotto.</p></div>`;
     return;
