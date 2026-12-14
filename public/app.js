@@ -359,6 +359,39 @@ document.addEventListener("click", (e) => {
 });
 refreshModeBtn();
 
+// ---------- Microfono: parlare a voce invece di scrivere ----------
+(function setupMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $("micBtn");
+  if (!SR) { btn.style.display = "none"; return; } // browser senza riconoscimento vocale
+  const rec = new SR();
+  rec.lang = "it-IT";
+  rec.interimResults = true;
+  rec.continuous = false;
+  let listening = false;
+  let baseText = "";
+
+  btn.onclick = () => {
+    if (listening) { rec.stop(); return; }
+    baseText = $("input").value;
+    try { rec.start(); } catch {}
+  };
+  rec.onstart = () => { listening = true; btn.classList.add("rec"); btn.textContent = "⏺"; };
+  rec.onend = () => { listening = false; btn.classList.remove("rec"); btn.textContent = "🎤"; };
+  rec.onerror = (e) => {
+    listening = false; btn.classList.remove("rec"); btn.textContent = "🎤";
+    if (e.error === "not-allowed" || e.error === "service-not-allowed")
+      alert("Per usare il microfono devi dare il permesso al browser (e funziona su http solo da questo PC/localhost).");
+  };
+  rec.onresult = (ev) => {
+    let text = "";
+    for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
+    const sep = baseText && !baseText.endsWith(" ") ? " " : "";
+    $("input").value = baseText + sep + text;
+    autosize();
+  };
+})();
+
 // ---------- Accesso (password poi username) ----------
 const PASSWORD = "5413";
 let username = localStorage.getItem("qwen-username") || "";

@@ -236,6 +236,18 @@ header h1 { flex: 1; margin: 0; font-size: 16px; font-weight: 600; overflow: hid
 }
 .composer #sendBtn.stop { background: var(--danger); }
 
+/* Microfono (parlare a voce) */
+.mic-btn {
+  width: 48px; height: 48px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 18px;
+}
+.mic-btn:hover { border-color: var(--accent); }
+.mic-btn.rec { background: var(--danger); border-color: var(--danger); animation: pulse 1s infinite; }
+@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+
 /* Pulsante modalità (freccetta accanto alla barra) */
 .mode-btn {
   display: flex;
