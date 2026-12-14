@@ -367,27 +367,37 @@ refreshModeBtn();
   const rec = new SR();
   rec.lang = "it-IT";
   rec.interimResults = true;
-  rec.continuous = false;
-  let listening = false;
-  let baseText = "";
+  rec.continuous = true;      // ascolto continuo
+  let want = false;           // l'utente vuole che ascolti (resta acceso finché non lo spegne)
+  let finalText = "";         // testo già confermato
 
   btn.onclick = () => {
-    if (listening) { rec.stop(); return; }
-    baseText = $("input").value;
+    if (want) { want = false; try { rec.stop(); } catch {} return; }
+    want = true;
+    finalText = $("input").value;
+    if (finalText && !finalText.endsWith(" ")) finalText += " ";
     try { rec.start(); } catch {}
   };
-  rec.onstart = () => { listening = true; btn.classList.add("rec"); btn.textContent = "⏺"; };
-  rec.onend = () => { listening = false; btn.classList.remove("rec"); btn.textContent = "🎤"; };
+  rec.onstart = () => { btn.classList.add("rec"); btn.textContent = "⏺"; };
+  rec.onend = () => {
+    // Il motore si ferma da solo nelle pause: finché l'utente non preme stop, riparte.
+    if (want) { try { rec.start(); } catch {} return; }
+    btn.classList.remove("rec"); btn.textContent = "🎤";
+  };
   rec.onerror = (e) => {
-    listening = false; btn.classList.remove("rec"); btn.textContent = "🎤";
+    if (e.error === "no-speech" || e.error === "aborted") return; // normale: onend riavvia
+    want = false; btn.classList.remove("rec"); btn.textContent = "🎤";
     if (e.error === "not-allowed" || e.error === "service-not-allowed")
-      alert("Per usare il microfono devi dare il permesso al browser (e funziona su http solo da questo PC/localhost).");
+      alert("Per usare il microfono devi dare il permesso al browser (e su http funziona solo da questo PC/localhost).");
   };
   rec.onresult = (ev) => {
-    let text = "";
-    for (let i = 0; i < ev.results.length; i++) text += ev.results[i][0].transcript;
-    const sep = baseText && !baseText.endsWith(" ") ? " " : "";
-    $("input").value = baseText + sep + text;
+    let interim = "";
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) finalText += r[0].transcript + " ";
+      else interim += r[0].transcript;
+    }
+    $("input").value = (finalText + interim).replace(/^\s+/, "");
     autosize();
   };
 })();
