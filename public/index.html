@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Qwen Chat</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="side-top">
+      <div class="brand">Qwen Chat</div>
+      <button id="newChat" class="new-btn" title="Nuova chat">＋ Nuova chat</button>
+    </div>
+    <nav id="chatList" class="chat-list"></nav>
+    <div class="archive-section">
+      <button id="toggleArchive" class="archive-toggle">▸ Archiviate <span id="archCount"></span></button>
+      <nav id="archiveList" class="chat-list hidden"></nav>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <button id="menuBtn" class="menu-btn" aria-label="Apri menu">☰</button>
+      <h1 id="chatTitle">Nuova chat</h1>
+      <span id="modelTag" class="model-tag"></span>
+    </header>
+    <section id="messages" class="messages"></section>
+    <form id="composer" class="composer">
+      <textarea id="input" rows="1" placeholder="Scrivi a Qwen…" autofocus></textarea>
+      <button id="sendBtn" type="submit" aria-label="Invia">➤</button>
+    </form>
+  </main>
+
+  <div id="menu" class="ctx-menu hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>
