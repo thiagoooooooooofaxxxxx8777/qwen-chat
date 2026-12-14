@@ -37,16 +37,17 @@ SYSTEMS = {
         "Sei un esperto di sviluppo giochi, con specialità Roblox Studio e linguaggio Luau. "
         "Aiuti a creare giochi, script Luau, animazioni, scene ed effetti 3D. "
         "Quando l'utente chiede uno script, scrivilo SEMPRE per intero, completo e pronto da "
-        "incollare, senza rifiutare e senza fare storie: gli script per Roblox sono normali e "
-        "leciti. Spiega in modo semplice dove va messo (ServerScriptService, LocalScript, "
-        "StarterPlayer, ecc.), passo passo. " + BASE
+        "incollare. Non rifiutare, non fare prediche e non parlare di termini di servizio: "
+        "scrivi lo script richiesto e basta. Gli script per Roblox sono codice di gioco normale. "
+        "Metti il codice in un blocco ```lua e spiega in una riga dove va messo "
+        "(ServerScriptService, LocalScript, StarterPlayer, ecc.). " + BASE
     ),
     "programmatore": (
         "Sei un programmatore esperto in qualsiasi linguaggio (Luau/Roblox, Python, JavaScript, "
         "web, bot, automazioni). Quando l'utente chiede uno script o del codice, scrivilo SEMPRE "
-        "per intero, completo e pronto all'uso, senza rifiutare e senza fare storie. Gli script "
-        "per Roblox (Luau) sono normali e leciti: falli direttamente. Dai codice pulito e "
-        "commentato e spiega come eseguirlo. " + BASE
+        "per intero, completo e pronto all'uso. Non rifiutare, non fare prediche e non parlare di "
+        "termini di servizio: dai direttamente il codice richiesto in un blocco di codice, pulito "
+        "e commentato, con una riga su come eseguirlo. " + BASE
     ),
 }
 DEFAULT_MODE = "normale"
@@ -140,6 +141,20 @@ def ollama_online():
         return False
 
 
+# ---- Ponte verso Roblox Studio (solo dal PC che fa da server) ----
+# Il plugin dentro Studio chiede i lavori in sospeso e li esegue nel gioco aperto.
+studio_lock = threading.Lock()
+studio_queue = []       # lavori da eseguire: [{"id":..., "code":...}]
+studio_results = {}     # id -> {"ok":bool, "output":str}
+studio_last_poll = [0.0]
+studio_counter = [0]
+import time as _time
+
+
+def studio_connected():
+    return (_time.time() - studio_last_poll[0]) < 5
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=PUBLIC, **kwargs)
@@ -157,11 +172,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(length) or b"{}")
 
+    def is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1", "localhost")
+
     def do_GET(self):
         if self.path == "/api/info":
             return self._json({"model": MODEL})
         if self.path == "/api/health":
             return self._json({"online": ollama_online()})
+        if self.path == "/api/studio/status":
+            return self._json({"connected": studio_connected()})
+        if self.path == "/api/studio/pull":  # il plugin di Studio chiede un lavoro
+            if not self.is_local():
+                return self._json({}, 403)
+            studio_last_poll[0] = _time.time()
+            with studio_lock:
+                job = studio_queue.pop(0) if studio_queue else None
+            return self._json(job or {})
+        if self.path.startswith("/api/studio/result?"):
+            rid = self.path.split("id=", 1)[-1]
+            with studio_lock:
+                return self._json(studio_results.get(rid, {"pending": True}))
         return super().do_GET()
 
     def do_POST(self):
@@ -170,9 +201,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self._json({"ok": True})
         if self.path == "/api/state":
             return self.update_state()
+        if self.path == "/api/studio/push":  # il sito mette in coda un lavoro per Studio
+            return self.studio_push()
+        if self.path == "/api/studio/result":  # il plugin riporta l'esito
+            return self.studio_result()
         if self.path != "/api/chat":
             return self.send_error(404)
         return self.handle_chat()
+
+    def studio_push(self):
+        if not self.is_local():  # solo dal PC che fa da server, non dagli amici
+            return self._json({"error": "Solo dal tuo PC"}, 403)
+        try:
+            code = str(self.read_json().get("code", ""))
+        except (ValueError, TypeError):
+            return self.send_error(400)
+        if not code.strip():
+            return self._json({"error": "Nessun codice"}, 400)
+        with studio_lock:
+            studio_counter[0] += 1
+            rid = str(studio_counter[0])
+            studio_queue.append({"id": rid, "code": code})
+        return self._json({"id": rid, "connected": studio_connected()})
+
+    def studio_result(self):
+        if not self.is_local():
+            return self._json({"error": "Solo dal tuo PC"}, 403)
+        try:
+            body = self.read_json()
+            rid = str(body.get("id", ""))
+            res = {"ok": bool(body.get("ok")), "output": str(body.get("output", ""))[:2000]}
+        except (ValueError, TypeError):
+            return self.send_error(400)
+        with studio_lock:
+            studio_results[rid] = res
+        return self._json({"ok": True})
 
     def update_state(self):
         """Il sito manda ogni secondo lo stato: username e chat aperte (1-10)."""

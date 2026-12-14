@@ -11,6 +11,18 @@ Sito di chat in locale con Qwen (via [Ollama](https://ollama.com)).
 - Ogni chat aperta ha un **numero da 1 a 10**
 - Per ogni persona che apre il sito si apre sul PC che fa da server una finestra PowerShell con: intestazione in diretta (chat aperte, online, username) e le chat numerate. **Digita il numero** (0 = chat 10) per vedere quella chat in diretta. Per disattivare le finestre: `QWEN_MONITOR=0`
 
+## Collegamento a Roblox Studio ("fallo te")
+
+In modalità **Giochi & 3D** o **Programmatore**, sotto ogni risposta con uno script compare
+il pulsante **▶ Fai nel mio Studio**. Se invece scrivi "**fallo te**", lo script parte da solo.
+Lo script viene eseguito nel gioco **aperto** in Roblox Studio (è annullabile con Ctrl+Z).
+
+Funziona solo dal PC che fa da server (non dagli amici). Installazione una volta sola:
+1. Copia `studio-plugin.lua` in `%LOCALAPPDATA%\Roblox\Plugins\QwenStudio.lua` (crea la cartella `Plugins` se manca).
+2. Apri/riavvia Roblox Studio: in alto comparirà il pulsante **Qwen**.
+3. In Studio: *Home > Game Settings > Security > Allow HTTP Requests* (attiva).
+4. Premi il pulsante **Qwen** per collegarti. In alto nel sito comparirà "● Studio".
+
 ## Requisiti
 
 - [Ollama](https://ollama.com) acceso
