@@ -6,7 +6,10 @@ Sito di chat in locale con Qwen (via [Ollama](https://ollama.com)).
 - **⋯** accanto a ogni chat: **Rinomina**, **Archivia** / **Ripristina**, **Elimina**
 - Doppio clic sul nome di una chat per rinominarla
 - Le chat sono salvate nel browser di chi le usa
-- Per ogni persona che apre il sito si apre sul PC che fa da server una finestra PowerShell ("Qwen - Visitatore N") che mostra in diretta cosa scrive e cosa risponde Qwen. Per disattivarla: `QWEN_MONITOR=0`
+- Per entrare serve la password **5413**, poi si sceglie un **username** (compare in basso nella barra laterale)
+- In alto: **chat aperte** e stato **Online/Offline**, aggiornati ogni secondo
+- Ogni chat aperta ha un **numero da 1 a 10**
+- Per ogni persona che apre il sito si apre sul PC che fa da server una finestra PowerShell con: intestazione in diretta (chat aperte, online, username) e le chat numerate. **Digita il numero** (0 = chat 10) per vedere quella chat in diretta. Per disattivare le finestre: `QWEN_MONITOR=0`
 
 ## Requisiti
 

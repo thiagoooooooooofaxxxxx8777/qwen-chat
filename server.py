@@ -1,8 +1,10 @@
 """Qwen Chat - server locale.
 
 Serve il sito (cartella "public") e inoltra le richieste di chat a Ollama.
-Per ogni persona che apre il sito si apre sul PC una finestra PowerShell
-che mostra in diretta cosa scrive e cosa risponde Qwen.
+Per ogni persona che apre il sito si apre sul PC una finestra PowerShell con:
+  - un'intestazione in diretta (chat aperte, online/offline, username)
+  - le chat numerate da 1 a 10: digita il numero e vedi quella chat
+La chat viene mostrata in diretta mentre Qwen scrive.
 
 Avvio:  python server.py   ->  http://localhost:8080
 """
@@ -51,21 +53,50 @@ LOGS = os.path.join(ROOT, "logs")
 CYAN, GREEN, GRAY, YELLOW, RESET = "\033[96m", "\033[92m", "\033[90m", "\033[93m", "\033[0m"
 
 
+def safe_name(x):
+    return re.sub(r"[^\w.-]", "_", str(x))[:40]
+
+
 class Visitor:
     """Una persona collegata al sito, con la sua finestra PowerShell."""
 
     def __init__(self, number, ip):
         self.number = number
         self.ip = ip
-        self.log_path = os.path.join(LOGS, f"visitatore-{number}.log")
+        self.dir = os.path.join(LOGS, f"visitatore-{number}")
+        os.makedirs(self.dir, exist_ok=True)
+        self.state_path = os.path.join(self.dir, "state.json")
         self.lock = threading.Lock()
         self.window = None
-        open(self.log_path, "w", encoding="utf-8").close()
+        self.username = ""
+        self.save_state({"username": "", "chats": [], "activeNum": None})
+
+    @property
+    def where(self):
+        return "questo PC" if self.ip in ("127.0.0.1", "::1") else self.ip
 
     @property
     def title(self):
-        where = "questo PC" if self.ip in ("127.0.0.1", "::1") else self.ip
-        return f"Qwen - Visitatore {self.number} ({where})"
+        who = self.username or f"Visitatore {self.number}"
+        return f"Qwen - {who} ({self.where})"
+
+    def chat_log(self, num):
+        return os.path.join(self.dir, f"chat-{safe_name(num)}.log")
+
+    def write_chat(self, num, text):
+        with open(self.chat_log(num), "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def save_state(self, state):
+        state = dict(state)
+        state["number"] = self.number
+        state["where"] = self.where
+        state["model"] = MODEL
+        state["updated"] = datetime.datetime.now().strftime("%H:%M:%S")
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        os.replace(tmp, self.state_path)
 
     def ensure_window(self):
         """Apre la finestra PowerShell, o la riapre se è stata chiusa."""
@@ -77,14 +108,10 @@ class Visitor:
             [
                 "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", os.path.join(ROOT, "monitor.ps1"),
-                "-Log", self.log_path, "-Title", self.title,
+                "-Dir", self.dir, "-Title", self.title, "-Port", str(PORT),
             ],
             creationflags=subprocess.CREATE_NEW_CONSOLE,
         )
-
-    def write(self, text):
-        with open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(text)
 
 
 visitors = {}
@@ -96,10 +123,16 @@ def get_visitor(client_id, ip):
         v = visitors.get(client_id)
         if v is None:
             v = visitors[client_id] = Visitor(len(visitors) + 1, ip)
-            now = datetime.datetime.now().strftime("%H:%M:%S")
-            v.write(f"{YELLOW}=== {v.title} - collegato alle {now} ==={RESET}\n\n")
     v.ensure_window()
     return v
+
+
+def ollama_online():
+    try:
+        urllib.request.urlopen(OLLAMA + "/api/tags", timeout=3).read(1)
+        return True
+    except Exception:
+        return False
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -115,26 +148,58 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return None
         return get_visitor(cid, self.client_address[0])
 
+    def read_json(self):
+        length = int(self.headers.get("Content-Length", 0))
+        return json.loads(self.rfile.read(length) or b"{}")
+
     def do_GET(self):
         if self.path == "/api/info":
             return self._json({"model": MODEL})
+        if self.path == "/api/health":
+            return self._json({"online": ollama_online()})
         return super().do_GET()
 
     def do_POST(self):
         if self.path == "/api/hello":
             self.visitor()  # apre la finestra appena si apre il sito
             return self._json({"ok": True})
+        if self.path == "/api/state":
+            return self.update_state()
         if self.path != "/api/chat":
             return self.send_error(404)
-        length = int(self.headers.get("Content-Length", 0))
+        return self.handle_chat()
+
+    def update_state(self):
+        """Il sito manda ogni secondo lo stato: username e chat aperte (1-10)."""
         try:
-            body = json.loads(self.rfile.read(length) or b"{}")
+            body = self.read_json()
+            username = str(body.get("username", ""))[:40]
+            chats = [
+                {"num": int(c["num"]), "title": str(c.get("title", ""))[:60]}
+                for c in body.get("chats", [])
+                if isinstance(c, dict) and str(c.get("num", "")).isdigit()
+            ][:10]
+            active = body.get("activeNum")
+            active = int(active) if str(active).isdigit() else None
+        except (ValueError, KeyError, TypeError):
+            return self.send_error(400, "Stato non valido")
+        v = self.visitor()
+        if v:
+            v.username = username
+            v.save_state({"username": username, "chats": chats, "activeNum": active})
+        return self._json({"ok": True})
+
+    def handle_chat(self):
+        try:
+            body = self.read_json()
             messages = [
                 {"role": m["role"], "content": str(m["content"])}
                 for m in body.get("messages", [])
                 if m.get("role") in ("user", "assistant")
             ]
             chat_title = str(body.get("title", ""))[:80]
+            num = body.get("num")
+            num = int(num) if str(num).isdigit() else 0
             mode = body.get("mode", DEFAULT_MODE)
             if mode not in SYSTEMS:
                 mode = DEFAULT_MODE
@@ -146,18 +211,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             v.lock.acquire()  # le risposte dello stesso visitatore non si mescolano
             now = datetime.datetime.now().strftime("%H:%M:%S")
             question = messages[-1]["content"] if messages else ""
-            v.write(f"{GRAY}[{now}] chat: {chat_title}  [modalita: {mode}]{RESET}\n")
-            v.write(f"{CYAN}Tu  > {question}{RESET}\n")
-            v.write(f"{GREEN}Qwen> {RESET}")
+            v.write_chat(num, f"{GRAY}[{now}]  chat {num}: {chat_title}  [{mode}]{RESET}\n")
+            v.write_chat(num, f"{CYAN}Tu  > {question}{RESET}\n")
+            v.write_chat(num, f"{GREEN}Qwen> {RESET}")
 
         try:
-            self.forward(messages, v, mode)
+            self.forward(messages, v, mode, num)
         finally:
             if v:
-                v.write("\n\n")
+                v.write_chat(num, "\n\n")
                 v.lock.release()
 
-    def forward(self, messages, v, mode=DEFAULT_MODE):
+    def forward(self, messages, v, mode, num):
         payload = json.dumps(
             {
                 "model": MODEL,
@@ -173,7 +238,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             upstream = urllib.request.urlopen(req, timeout=300)
         except Exception as e:  # Ollama spento o modello mancante
             if v:
-                v.write(f"{YELLOW}[errore: Ollama non risponde]{RESET}")
+                v.write_chat(num, f"{YELLOW}[errore: Ollama non risponde]{RESET}")
             return self._json({"error": f"Ollama non risponde: {e}"}, 502)
 
         self.send_response(200)
@@ -184,14 +249,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             for line in upstream:
                 if v:
                     try:
-                        v.write(json.loads(line).get("message", {}).get("content", ""))
+                        v.write_chat(num, json.loads(line).get("message", {}).get("content", ""))
                     except ValueError:
                         pass
                 self.wfile.write(line)
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             if v:
-                v.write(f" {YELLOW}[fermato]{RESET}")
+                v.write_chat(num, f" {YELLOW}[fermato]{RESET}")
         finally:
             upstream.close()
 
@@ -225,5 +290,5 @@ if __name__ == "__main__":
     print(f"  Su questo PC:        http://localhost:{PORT}")
     print(f"  Da altri PC/telefoni nella stessa rete: http://{lan_ip()}:{PORT}")
     if MONITOR:
-        print("  Per ogni visitatore si apre una finestra PowerShell con la sua chat.")
+        print("  Per ogni visitatore si apre una finestra PowerShell con le sue chat (1-10).")
     Server(("0.0.0.0", PORT), Handler).serve_forever()

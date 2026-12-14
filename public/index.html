@@ -13,6 +13,7 @@
       <button id="newChat" class="new-btn" title="Nuova chat">＋ Nuova chat</button>
     </div>
     <nav id="chatList" class="chat-list"></nav>
+    <div id="userBox" class="user-box hidden"></div>
     <div class="archive-section">
       <button id="toggleArchive" class="archive-toggle">▸ Archiviate <span id="archCount"></span></button>
       <nav id="archiveList" class="chat-list hidden"></nav>
@@ -23,6 +24,10 @@
     <header>
       <button id="menuBtn" class="menu-btn" aria-label="Apri menu">☰</button>
       <h1 id="chatTitle">Nuova chat</h1>
+      <div class="stats">
+        <span class="stat" title="Chat aperte"><span id="statOpen">0</span> aperte</span>
+        <span class="stat" id="statNet"><span class="dot" id="netDot"></span><span id="netTxt">…</span></span>
+      </div>
       <span id="modelTag" class="model-tag"></span>
     </header>
     <section id="messages" class="messages"></section>
@@ -37,6 +42,19 @@
 
   <div id="menu" class="ctx-menu hidden"></div>
   <div id="modeMenu" class="mode-menu hidden"></div>
+
+  <!-- Accesso: prima la password, poi l'username -->
+  <div id="gate" class="gate">
+    <form id="gateForm" class="gate-card">
+      <div class="gate-logo">🔒</div>
+      <h2 id="gateTitle">Password</h2>
+      <p id="gateHint" class="gate-hint">Inserisci la password per entrare</p>
+      <input id="gateInput" class="gate-input" type="password" inputmode="numeric" autocomplete="off" autofocus>
+      <div id="gateErr" class="gate-err"></div>
+      <button id="gateBtn" type="submit" class="gate-btn">Entra</button>
+    </form>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

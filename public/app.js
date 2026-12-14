@@ -35,10 +35,31 @@ function newChat() {
   const chat = { id: uid(), title: "Nuova chat", archived: false, messages: [], updated: Date.now() };
   state.chats.unshift(chat);
   state.currentId = chat.id;
+  assignNumbers();
   save();
   render();
   $("input").focus();
 }
+
+// Ogni chat aperta (non archiviata) ha un numero da 1 a 10, stabile.
+// Alla chat 11ª in poi non resta un numero libero: niente numero.
+function assignNumbers() {
+  const open = state.chats.filter((c) => !c.archived);
+  const used = new Set();
+  for (const c of open) {
+    if (c.num >= 1 && c.num <= 10 && !used.has(c.num)) used.add(c.num);
+    else c.num = null;
+  }
+  for (const c of open) {
+    if (!c.num) {
+      let n = 1;
+      while (n <= 10 && used.has(n)) n++;
+      c.num = n <= 10 ? (used.add(n), n) : null;
+    }
+  }
+  for (const c of state.chats) if (c.archived) c.num = null;
+}
+const chatByNum = (n) => state.chats.find((c) => !c.archived && c.num === n);
 
 // ---------- Rendering ----------
 function render() {
@@ -47,14 +68,15 @@ function render() {
 }
 
 function renderSidebar() {
+  assignNumbers();
   const active = state.chats.filter((c) => !c.archived).sort((a, b) => b.updated - a.updated);
   const archived = state.chats.filter((c) => c.archived).sort((a, b) => b.updated - a.updated);
-  fillList($("chatList"), active, "Nessuna chat. Premi ＋ per iniziare.");
-  fillList($("archiveList"), archived, "Nessuna chat archiviata.");
+  fillList($("chatList"), active, "Nessuna chat. Premi ＋ per iniziare.", true);
+  fillList($("archiveList"), archived, "Nessuna chat archiviata.", false);
   $("archCount").textContent = archived.length ? `(${archived.length})` : "";
 }
 
-function fillList(el, chats, emptyText) {
+function fillList(el, chats, emptyText, withNum) {
   el.innerHTML = "";
   if (!chats.length) {
     el.innerHTML = `<div class="empty">${emptyText}</div>`;
@@ -64,6 +86,12 @@ function fillList(el, chats, emptyText) {
     const item = document.createElement("div");
     item.className = "chat-item" + (c.id === state.currentId ? " active" : "");
     item.dataset.id = c.id;
+    if (withNum && c.num) {
+      const badge = document.createElement("span");
+      badge.className = "num";
+      badge.textContent = c.num;
+      item.append(badge);
+    }
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = c.title;
@@ -210,7 +238,7 @@ async function send(text) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: HEADERS,
-      body: JSON.stringify({ messages: chat.messages, title: chat.title, mode: currentMode }),
+      body: JSON.stringify({ messages: chat.messages, title: chat.title, mode: currentMode, num: chat.num || 0 }),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Errore " + res.status);
@@ -331,6 +359,78 @@ document.addEventListener("click", (e) => {
 });
 refreshModeBtn();
 
+// ---------- Accesso (password poi username) ----------
+const PASSWORD = "5413";
+let username = localStorage.getItem("qwen-username") || "";
+
+function renderUserBox() {
+  const box = $("userBox");
+  if (username) {
+    box.classList.remove("hidden");
+    box.innerHTML = `<span class="ava">${username[0].toUpperCase()}</span><span class="uname">${username}</span>`;
+  } else {
+    box.classList.add("hidden");
+  }
+}
+
+function startApp() {
+  $("gate").classList.add("hidden");
+  renderUserBox();
+  $("input").focus();
+}
+
+function setupGate() {
+  const form = $("gateForm"), input = $("gateInput"), err = $("gateErr");
+  let step = "pass";
+  const askName = () => {
+    step = "name";
+    $("gateTitle").textContent = "Username";
+    $("gateHint").textContent = "Scegli il tuo nome utente";
+    input.type = "text"; input.value = ""; input.classList.add("name");
+    input.placeholder = "Il tuo username"; err.textContent = "";
+    input.focus();
+  };
+  if (sessionStorage.getItem("qwen-unlocked")) {
+    if (username) return startApp();
+    askName();
+  }
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const val = input.value.trim();
+    if (step === "pass") {
+      if (val === PASSWORD) {
+        sessionStorage.setItem("qwen-unlocked", "1");
+        username ? startApp() : askName();
+      } else {
+        err.textContent = "Password sbagliata"; input.value = ""; input.focus();
+      }
+    } else {
+      if (!val) { err.textContent = "Scrivi un username"; return; }
+      username = val.slice(0, 40);
+      localStorage.setItem("qwen-username", username);
+      startApp();
+    }
+  };
+}
+
+// ---------- Dati in diretta (ogni secondo) ----------
+async function tick() {
+  const open = state.chats.filter((c) => !c.archived).length;
+  $("statOpen").textContent = open;
+  let online = false;
+  try { online = (await (await fetch("/api/health")).json()).online; } catch {}
+  $("netDot").classList.toggle("on", online);
+  $("netDot").classList.toggle("off", !online);
+  $("netTxt").textContent = online ? "Online" : "Offline";
+  // Manda lo stato al server: la finestra PowerShell lo usa per l'intestazione e le chat
+  const chats = state.chats.filter((c) => !c.archived && c.num).map((c) => ({ num: c.num, title: c.title }));
+  const activeNum = current() && !current().archived ? current().num : null;
+  fetch("/api/state", { method: "POST", headers: HEADERS, body: JSON.stringify({ username, chats, activeNum }) }).catch(() => {});
+}
+
 fetch("/api/hello", { method: "POST", headers: HEADERS }).catch(() => {});
 fetch("/api/info").then((r) => r.json()).then((i) => ($("modelTag").textContent = i.model)).catch(() => {});
 render();
+setupGate();
+tick();
+setInterval(tick, 1000);
