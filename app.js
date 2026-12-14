@@ -8,6 +8,15 @@ const CLIENT_ID = localStorage.getItem("qwen-client-id") ||
    localStorage.getItem("qwen-client-id"));
 const HEADERS = { "Content-Type": "application/json", "X-Client-Id": CLIENT_ID };
 
+// Modalità selezionabili dalla freccetta accanto alla barra
+const MODES = [
+  { id: "normale", icon: "💬", name: "Normale", desc: "Domande, chiacchiere, aiuto di tutti i giorni" },
+  { id: "giochi", icon: "🎮", name: "Giochi & 3D", desc: "Roblox (Luau), animazioni, 3D, effetti" },
+  { id: "programmatore", icon: "💻", name: "Programmatore", desc: "Codice avanzato, siti, bot, automazioni" },
+];
+const modeById = (id) => MODES.find((m) => m.id === id) || MODES[0];
+let currentMode = localStorage.getItem("qwen-mode") || "normale";
+
 let state = load();
 let controller = null; // per fermare la risposta
 
@@ -193,6 +202,7 @@ async function send(text) {
   const bubble = addBubble("assistant", "");
   bubble.classList.add("typing");
   const box = $("messages");
+  box.scrollTop = box.scrollHeight; // parte dal fondo
   let answer = "";
   setBusy(true);
   controller = new AbortController();
@@ -200,7 +210,7 @@ async function send(text) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: HEADERS,
-      body: JSON.stringify({ messages: chat.messages, title: chat.title }),
+      body: JSON.stringify({ messages: chat.messages, title: chat.title, mode: currentMode }),
       signal: controller.signal,
     });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Errore " + res.status);
@@ -219,8 +229,11 @@ async function send(text) {
         if (data.error) throw new Error(data.error);
         answer += data.message?.content || "";
       }
+      // Scorri in basso solo se l'utente è già vicino al fondo:
+      // così può salire a leggere uno script senza essere riportato giù.
+      const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
       bubble.innerHTML = format(answer);
-      box.scrollTop = box.scrollHeight;
+      if (nearBottom) box.scrollTop = box.scrollHeight;
     }
   } catch (err) {
     if (err.name !== "AbortError") {
@@ -272,6 +285,51 @@ $("toggleArchive").onclick = () => {
   list.classList.toggle("hidden");
   $("toggleArchive").firstChild.textContent = list.classList.contains("hidden") ? "▸ Archiviate " : "▾ Archiviate ";
 };
+
+// ---------- Modalità ----------
+function refreshModeBtn() {
+  const m = modeById(currentMode);
+  $("modeIcon").textContent = m.icon;
+  $("modeBtn").title = "Modalità: " + m.name;
+  $("input").placeholder = currentMode === "normale" ? "Scrivi a Qwen…" : `Scrivi a Qwen (${m.name})…`;
+}
+function openModeMenu() {
+  const menu = $("modeMenu");
+  menu.innerHTML = "";
+  for (const m of MODES) {
+    const btn = document.createElement("button");
+    if (m.id === currentMode) btn.className = "sel";
+    btn.innerHTML =
+      `<span class="mi-icon">${m.icon}</span>` +
+      `<span><span class="mi-name">${m.name}</span><br><span class="mi-desc">${m.desc}</span></span>`;
+    btn.onclick = () => {
+      currentMode = m.id;
+      localStorage.setItem("qwen-mode", m.id);
+      refreshModeBtn();
+      closeModeMenu();
+      $("input").focus();
+    };
+    menu.append(btn);
+  }
+  menu.classList.remove("hidden");
+  $("modeBtn").classList.add("open");
+  const r = $("modeBtn").getBoundingClientRect();
+  const h = menu.offsetHeight;
+  menu.style.left = r.left + "px";
+  menu.style.top = Math.max(8, r.top - h - 8) + "px"; // si apre verso l'alto
+}
+function closeModeMenu() {
+  $("modeMenu").classList.add("hidden");
+  $("modeBtn").classList.remove("open");
+}
+$("modeBtn").onclick = (e) => {
+  e.stopPropagation();
+  $("modeMenu").classList.contains("hidden") ? openModeMenu() : closeModeMenu();
+};
+document.addEventListener("click", (e) => {
+  if (!$("modeMenu").contains(e.target) && e.target !== $("modeBtn")) closeModeMenu();
+});
+refreshModeBtn();
 
 fetch("/api/hello", { method: "POST", headers: HEADERS }).catch(() => {});
 fetch("/api/info").then((r) => r.json()).then((i) => ($("modelTag").textContent = i.model)).catch(() => {});

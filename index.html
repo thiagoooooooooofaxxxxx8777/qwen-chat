@@ -27,12 +27,16 @@
     </header>
     <section id="messages" class="messages"></section>
     <form id="composer" class="composer">
+      <button id="modeBtn" type="button" class="mode-btn" aria-label="Scegli modalità">
+        <span id="modeIcon">💬</span><span class="chev">◀</span>
+      </button>
       <textarea id="input" rows="1" placeholder="Scrivi a Qwen…" autofocus></textarea>
       <button id="sendBtn" type="submit" aria-label="Invia">➤</button>
     </form>
   </main>
 
   <div id="menu" class="ctx-menu hidden"></div>
+  <div id="modeMenu" class="mode-menu hidden"></div>
   <script src="app.js"></script>
 </body>
 </html>
