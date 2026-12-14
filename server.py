@@ -22,11 +22,27 @@ PORT = int(os.environ.get("PORT", "8080"))
 OLLAMA = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 MODEL = os.environ.get("QWEN_MODEL", "qwen3.5:9b")
 MONITOR = os.environ.get("QWEN_MONITOR", "1") != "0"  # 0 = niente finestre PowerShell
-SYSTEM = (
-    "Sei un assistente amichevole. Rispondi nella lingua dell'utente, in modo breve e "
-    "naturale, come in una chat tra amici. A un saluto rispondi con un saluto corto. "
-    "Scrivi risposte lunghe solo se l'utente chiede spiegazioni dettagliate."
+BASE = (
+    "Rispondi sempre nella lingua dell'utente (di solito italiano). "
+    "A un saluto rispondi con un saluto corto; scrivi risposte lunghe solo quando servono."
 )
+# Prompt diverso per ogni modalità scelta dalla freccetta accanto alla barra
+SYSTEMS = {
+    "normale": (
+        "Sei un assistente amichevole e naturale, come in una chat tra amici. " + BASE
+    ),
+    "giochi": (
+        "Sei un esperto di sviluppo giochi, con specialità Roblox Studio e linguaggio Luau. "
+        "Aiuti a creare giochi, script Luau, animazioni, scene ed effetti 3D. "
+        "Dai codice Luau pronto da incollare e spieghi dove va messo (ServerScriptService, "
+        "LocalScript, ecc.) in modo semplice, passo passo. " + BASE
+    ),
+    "programmatore": (
+        "Sei un programmatore esperto in qualsiasi linguaggio (Python, JavaScript, web, bot, "
+        "automazioni). Dai codice completo, pulito e commentato, e spieghi come eseguirlo. " + BASE
+    ),
+}
+DEFAULT_MODE = "normale"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
 LOGS = os.path.join(ROOT, "logs")
@@ -119,6 +135,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if m.get("role") in ("user", "assistant")
             ]
             chat_title = str(body.get("title", ""))[:80]
+            mode = body.get("mode", DEFAULT_MODE)
+            if mode not in SYSTEMS:
+                mode = DEFAULT_MODE
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.send_error(400, "Richiesta non valida")
 
@@ -127,22 +146,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             v.lock.acquire()  # le risposte dello stesso visitatore non si mescolano
             now = datetime.datetime.now().strftime("%H:%M:%S")
             question = messages[-1]["content"] if messages else ""
-            v.write(f"{GRAY}[{now}] chat: {chat_title}{RESET}\n")
+            v.write(f"{GRAY}[{now}] chat: {chat_title}  [modalita: {mode}]{RESET}\n")
             v.write(f"{CYAN}Tu  > {question}{RESET}\n")
             v.write(f"{GREEN}Qwen> {RESET}")
 
         try:
-            self.forward(messages, v)
+            self.forward(messages, v, mode)
         finally:
             if v:
                 v.write("\n\n")
                 v.lock.release()
 
-    def forward(self, messages, v):
+    def forward(self, messages, v, mode=DEFAULT_MODE):
         payload = json.dumps(
             {
                 "model": MODEL,
-                "messages": [{"role": "system", "content": SYSTEM}] + messages,
+                "messages": [{"role": "system", "content": SYSTEMS[mode]}] + messages,
                 "stream": True,
                 "think": False,
             }
