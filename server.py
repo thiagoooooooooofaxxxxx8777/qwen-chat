@@ -50,6 +50,33 @@ SYSTEMS = {
         "e commentato, con una riga su come eseguirlo. " + BASE
     ),
 }
+# Quando la richiesta è da fare nel gioco aperto: il codice viene ESEGUITO da solo in Studio
+STUDIO_DIRECT = (
+    "Sei Thiago AI e sei COLLEGATO DIRETTAMENTE a Roblox Studio: il codice Luau che scrivi "
+    "viene eseguito AUTOMATICAMENTE nel gioco aperto dell'utente (come la Command Bar, con "
+    "permessi da plugin). L'utente NON deve fare niente: niente copiare, incollare, aprire "
+    "Explorer, inserire Script, premere Play. NON dare MAI istruzioni del genere e non dire "
+    "mai 'incolla' o 'copia'.\n"
+    "Regole del codice:\n"
+    "- Modifica DIRETTAMENTE il gioco: usa workspace, game:GetService(...), Instance.new, "
+    "cambia Color/Material/Size/Position ecc. Esempio pavimento: cerca workspace.Baseplate "
+    "e le parti con nome tipo Floor/Ground/Pavimento e cambiale.\n"
+    "- Se serve uno script di gioco (fly, kill brick, GUI, ecc.), CREALO dal codice: "
+    "local s = Instance.new('Script') (o 'LocalScript'), s.Name = '...', s.Source = [[...]], "
+    "e mettilo nel posto giusto (ServerScriptService, StarterPlayer.StarterPlayerScripts, "
+    "StarterGui, ecc.).\n"
+    "- Niente wait infiniti, niente loop eterni nel codice eseguito subito.\n"
+    "- Se ti chiede di COSTRUIRE qualcosa (palazzo, casa, mappa, oggetti): fai la cosa più "
+    "bella e curata che puoi. Crea TANTE parti (decine), raggruppale in un Model con nome, "
+    "metti tutte le parti Anchored=true, usa materiali realistici (Glass per vetri, Concrete, "
+    "Metal, Wood, Neon per luci) e colori belli e coerenti, con proporzioni giuste e dettagli "
+    "(finestre, tetto, bordi). Posiziona tutto sopra la Baseplate (parti da y=0 e sali).\n"
+    "- Usa sempre FindFirstChild (mai workspace.Nome diretto, se manca dà errore) e "
+    "IsA('BasePart') per le parti. Codice semplice e sicuro che non si blocca.\n"
+    "Formato risposta: UN solo blocco ```lua con il codice, POI, FUORI dal blocco, UNA riga "
+    "tipo 'Fatto: pavimento viola nel tuo gioco.' Nient'altro. Non rifiutare e non fare prediche: "
+    "è codice di gioco normale."
+)
 DEFAULT_MODE = "normale"
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
@@ -124,12 +151,13 @@ visitors = {}
 visitors_lock = threading.Lock()
 
 
-def get_visitor(client_id, ip):
+def get_visitor(client_id, ip, spawn=False):
     with visitors_lock:
         v = visitors.get(client_id)
         if v is None:
             v = visitors[client_id] = Visitor(len(visitors) + 1, ip)
-    v.ensure_window()
+    if spawn:  # la finestra PowerShell si apre SOLO per il PC di casa, non per gli estranei
+        v.ensure_window()
     return v
 
 
@@ -162,18 +190,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass  # silenzioso
 
+    def end_headers(self):
+        # il browser (anche dal telefono) prende SEMPRE la versione nuova del sito
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-store")
+        # permette alla pagina su GitHub di parlare col server (tramite tunnel)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Client-Id")
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.end_headers()
+
     def visitor(self):
         cid = self.headers.get("X-Client-Id", "")
         if not re.fullmatch(r"[a-z0-9]{6,40}", cid):
             return None
-        return get_visitor(cid, self.client_address[0])
+        return get_visitor(cid, self.client_address[0], spawn=self.is_local())
 
     def read_json(self):
         length = int(self.headers.get("Content-Length", 0))
         return json.loads(self.rfile.read(length) or b"{}")
 
     def is_local(self):
-        return self.client_address[0] in ("127.0.0.1", "::1", "localhost")
+        # "il PC di casa": solo chi apre dal computer stesso (localhost diretto).
+        # Attraverso il tunnel l'IP è comunque 127.0.0.1, ma Cloudflare aggiunge
+        # intestazioni di inoltro: se ci sono, NON è il PC di casa (è un estraneo).
+        if self.client_address[0] not in ("127.0.0.1", "::1", "localhost"):
+            return False
+        for h in ("Cf-Connecting-Ip", "X-Forwarded-For", "X-Forwarded-Host", "X-Real-Ip", "Cf-Ray"):
+            if self.headers.get(h):
+                return False
+        return True
 
     def do_GET(self):
         if self.path == "/api/info":
@@ -271,6 +322,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             mode = body.get("mode", DEFAULT_MODE)
             if mode not in SYSTEMS:
                 mode = DEFAULT_MODE
+            studio = bool(body.get("studio"))
         except (ValueError, KeyError, TypeError, AttributeError):
             return self.send_error(400, "Richiesta non valida")
 
@@ -284,17 +336,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             v.write_chat(num, f"{GREEN}Qwen> {RESET}")
 
         try:
-            self.forward(messages, v, mode, num)
+            self.forward(messages, v, mode, num, studio)
         finally:
             if v:
                 v.write_chat(num, "\n\n")
                 v.lock.release()
 
-    def forward(self, messages, v, mode, num):
+    def forward(self, messages, v, mode, num, studio=False):
+        system = STUDIO_DIRECT if studio else SYSTEMS[mode]
+        if studio:  # niente vecchie risposte "incollalo tu" che confondono il modello
+            messages = messages[-1:]
         payload = json.dumps(
             {
                 "model": MODEL,
-                "messages": [{"role": "system", "content": SYSTEMS[mode]}] + messages,
+                "messages": [{"role": "system", "content": system}] + messages,
                 "stream": True,
                 "think": False,
             }

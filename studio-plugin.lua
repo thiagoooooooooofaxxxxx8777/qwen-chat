@@ -29,8 +29,21 @@ button.ClickableWhenViewportHidden = true
 
 local running = false
 
+-- Trasforma il testo in funzione: prima loadstring, se Studio lo blocca usa un ModuleScript
+local function compile(code)
+    local ok, fn, err = pcall(function() return loadstring(code) end)
+    if ok and type(fn) == "function" then return fn end
+    local m = Instance.new("ModuleScript")
+    m.Name = "ThiagoAI_Run"
+    m.Source = "return function()\n" .. code .. "\nend"
+    local ok2, f = pcall(require, m)
+    m:Destroy()
+    if ok2 and type(f) == "function" then return f end
+    return nil, tostring(err or f)
+end
+
 local function runCode(code)
-    local fn, err = loadstring(code)
+    local fn, err = compile(code)
     if not fn then
         return false, "Errore di compilazione: " .. tostring(err)
     end
@@ -80,13 +93,20 @@ local function loop()
     end
 end
 
-button.Click:Connect(function()
-    running = not running
+local function setRunning(on)
+    running = on
     button:SetActive(running)
     if running then
-        print("[Qwen] Collegato. In attesa di comandi da Qwen Chat…")
+        print("[Qwen] Collegato. In attesa di comandi da Thiago AI…")
         task.spawn(loop)
     else
         print("[Qwen] Scollegato.")
     end
+end
+
+button.Click:Connect(function()
+    setRunning(not running)
 end)
+
+-- Si collega DA SOLO appena Studio carica il plugin (non devi premere niente).
+setRunning(true)
