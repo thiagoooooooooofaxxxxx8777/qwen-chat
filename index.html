@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Thiago AI</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
   <aside id="sidebar">
     <div class="side-top">
-      <div class="brand">Thiago AI</div>
+      <div class="brand">Thiago AI <span class="ver">V16</span></div>
       <button id="newChat" class="new-btn" title="Nuova chat">＋ Nuova chat</button>
     </div>
     <nav id="chatList" class="chat-list"></nav>
@@ -29,8 +29,14 @@
         <span class="stat" id="statNet"><span class="dot" id="netDot"></span><span id="netTxt">…</span></span>
         <span class="stat hidden" id="statStudio" title="Roblox Studio collegato"><span class="dot on"></span>Studio</span>
       </div>
+      <button id="pcBtn" class="pc-btn" title="Collega il tuo PC (indirizzo del server)">⚙</button>
       <span id="modelTag" class="model-tag"></span>
     </header>
+    <div id="pcBanner" class="pc-banner hidden">
+      <span class="pc-text">Per far rispondere l'AI serve il tuo PC acceso. Incolla qui l'indirizzo che ti dà <b>avvia.bat</b>:</span>
+      <input id="pcInput" class="pc-input" placeholder="https://…trycloudflare.com" autocomplete="off">
+      <button id="pcSave" type="button" class="pc-save">Collega</button>
+    </div>
     <section id="messages" class="messages"></section>
     <form id="composer" class="composer">
       <button id="modeBtn" type="button" class="mode-btn" aria-label="Scegli modalità">
@@ -57,6 +63,6 @@
     </form>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>
